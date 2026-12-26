@@ -45,7 +45,7 @@ function App(){
    const res=await fetch('/api/livekit-token',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+s.access_token},body:JSON.stringify({roomId:room.id})});
    const payload=await res.json();
    if(!res.ok)throw new Error(payload.error||'Unable to join room');
-   setMeeting({room,serverUrl:payload.serverUrl,token:payload.token});
+   setActiveRoom(room);setMeeting({room,serverUrl:payload.serverUrl,token:payload.token});
   }catch(e){setNotice(e.message);}finally{setBusy(false);}
  };
  const leaveMeeting=async()=>{setMeeting(null);if(activeRoom){await supabase.rpc('release_room_seat',{p_room:activeRoom.id});setActiveRoom(null);}};
