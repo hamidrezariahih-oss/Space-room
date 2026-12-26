@@ -48,6 +48,7 @@ function App(){
    setActiveRoom(room);setMeeting({room,serverUrl:payload.serverUrl,token:payload.token});
   }catch(e){setNotice(e.message);}finally{setBusy(false);}
  };
+ React.useEffect(()=>{ if(!meeting||!activeRoom)return; let stopped=false; const ping=async()=>{ try{ const {data:{session:s}}=await supabase.auth.getSession(); if(!s||stopped)return; const response=await fetch('/api/seat-heartbeat',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+s.access_token},body:JSON.stringify({roomId:activeRoom.id})}); if(!response.ok&&response.status===409)setNotice(t('ظرفیت جلسه پر شده است.','Meeting capacity is full.')); }catch{} }; const timer=setInterval(ping,45000); return()=>{stopped=true;clearInterval(timer);}; },[meeting,activeRoom]);
  const leaveMeeting=async()=>{setMeeting(null);if(activeRoom){await supabase.rpc('release_room_seat',{p_room:activeRoom.id});setActiveRoom(null);}};
  const openAdmin=async()=>{const {data,error}=await supabase.from('profiles').select('id,display_name,role,approval_status,created_at').order('created_at',{ascending:false});if(error)setNotice(error.message);else setAdminUsers(data||[]);};
  const updateMember=async(id,patch)=>{const {error}=await supabase.from('profiles').update(patch).eq('id',id);if(error)setNotice(error.message);else openAdmin();};
