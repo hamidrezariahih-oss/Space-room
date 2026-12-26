@@ -16,7 +16,7 @@ export async function handler(event){
   if(pErr||profile?.approval_status!=='approved')return reply(403,{error:'account_not_approved'});
   const {data:room,error:rErr}=await sb.from('rooms').select('id,is_active').eq('id',roomId).single();
   if(rErr||!room?.is_active)return reply(404,{error:'room_not_found'});
-  const {data:claimed,error:cErr}=await sb.rpc('claim_room_seat',{p_room:roomId});
+  const {data:claimed,error:cErr}=await sb.rpc('claim_room_seat',{p_room:roomId,p_user:user.id});
   if(cErr)return reply(403,{error:cErr.message});
   if(claimed!==true)return reply(409,{error:'global_capacity_reached'});
   const at=new AccessToken(process.env.LIVEKIT_API_KEY,process.env.LIVEKIT_API_SECRET,{identity:user.id,name:profile.display_name||user.email||'Member',ttl:'10m'});
