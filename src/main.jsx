@@ -3,8 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
 import './style.css';
 
-const cfg = window.SPACE_CONFIG || {};
-const supabase = cfg.supabaseUrl && cfg.supabaseAnonKey ? createClient(cfg.supabaseUrl,cfg.supabaseAnonKey) : null;
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl,supabaseAnonKey) : null;
 
 function App(){
  const [lang,setLang]=React.useState('fa'),[session,setSession]=React.useState(null),[email,setEmail]=React.useState(''),[password,setPassword]=React.useState(''),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false),[rooms,setRooms]=React.useState([]);
