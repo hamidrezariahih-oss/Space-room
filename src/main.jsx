@@ -1,25 +1,68 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
+import { LiveKitRoom, VideoConference } from '@livekit/components-react';
+import '@livekit/components-styles';
 import './style.css';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase = supabaseUrl && supabaseAnonKey ? createClient(supabaseUrl,supabaseAnonKey) : null;
+const supabaseUrl=import.meta.env.VITE_SUPABASE_URL;
+const supabaseAnonKey=import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabase=supabaseUrl&&supabaseAnonKey?createClient(supabaseUrl,supabaseAnonKey):null;
 
 function App(){
- const [lang,setLang]=React.useState('fa'),[session,setSession]=React.useState(null),[email,setEmail]=React.useState(''),[password,setPassword]=React.useState(''),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false),[rooms,setRooms]=React.useState([]);
- const fa=lang==='fa';
- React.useEffect(()=>{ if(!supabase)return; supabase.auth.getSession().then(({data})=>setSession(data.session)); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s)); return ()=>subscription.unsubscribe(); },[]);
- const signIn=async(e)=>{e.preventDefault();if(!supabase){setNotice(fa?'اتصال Supabase هنوز در تنظیمات تکمیل نشده است.':'Supabase is not configured yet.');return;}setBusy(true);const {error}=await supabase.auth.signInWithPassword({email,password});setNotice(error?.message||'');setBusy(false);};
- const signUp=async(e)=>{e.preventDefault();if(!supabase){setNotice(fa?'اتصال Supabase هنوز تنظیم نشده است.':'Supabase is not configured.');return;}setBusy(true);const {error}=await supabase.auth.signUp({email,password});setNotice(error?.message||(fa?'ایمیل تأیید ارسال شد.':'Confirmation email sent.'));setBusy(false);};
- const signOut=async()=>{await supabase?.auth.signOut();setRooms([]);};
- const createRoom=async()=>{setNotice(fa?'ساخت اتاق پس از اجرای مهاجرت پایگاه داده فعال می‌شود.':'Room creation will be enabled after applying the database migration.');};
+ const [lang,setLang]=React.useState('fa'),[session,setSession]=React.useState(null),[profile,setProfile]=React.useState(null);
+ const [email,setEmail]=React.useState(''),[password,setPassword]=React.useState(''),[displayName,setDisplayName]=React.useState('');
+ const [notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false),[rooms,setRooms]=React.useState([]),[roomName,setRoomName]=React.useState('');
+ const [activeRoom,setActiveRoom]=React.useState(null),[meeting,setMeeting]=React.useState(null),[adminUsers,setAdminUsers]=React.useState([]);
+ const fa=lang==='fa',t=(faText,enText)=>fa?faText:enText;
+ const say=(faText,enText)=>setNotice(t(faText,enText));
+ const loadProfile=React.useCallback(async(user)=>{
+  if(!supabase||!user)return;
+  const {data,error}=await supabase.from('profiles').select('*').eq('id',user.id).single();
+  if(error){setProfile(null);setNotice(error.message);return;}
+  setProfile(data);
+ },[]);
+ const loadRooms=React.useCallback(async()=>{
+  if(!supabase)return;
+  const {data,error}=await supabase.from('rooms').select('id,name,created_at,created_by').eq('is_active',true).order('created_at',{ascending:false});
+  if(error)setNotice(error.message);else setRooms(data||[]);
+ },[]);
+ React.useEffect(()=>{
+  if(!supabase)return;
+  supabase.auth.getSession().then(async({data})=>{setSession(data.session);if(data.session){await loadProfile(data.session.user);}});
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s){setTimeout(()=>loadProfile(s.user),0);}else{setProfile(null);setRooms([]);setActiveRoom(null);setMeeting(null);}});
+  return()=>subscription.unsubscribe();
+ },[loadProfile]);
+ React.useEffect(()=>{if(profile?.approval_status==='approved')loadRooms();},[profile,loadRooms]);
+ const signIn=async e=>{e.preventDefault();if(!supabase){say('تنظیمات اتصال Supabase در Netlify تکمیل نشده است.','Supabase environment variables are not configured.');return;}setBusy(true);const {error}=await supabase.auth.signInWithPassword({email,password});if(error)setNotice(error.message);setBusy(false);};
+ const signUp=async e=>{e.preventDefault();if(!supabase){say('اتصال Supabase تنظیم نشده است.','Supabase is not configured.');return;}setBusy(true);const {data,error}=await supabase.auth.signUp({email,password,options:{data:{display_name:displayName}}});if(error)setNotice(error.message);else if(data.session){await loadProfile(data.user);say('حساب ساخته شد؛ وضعیت درخواست را بررسی کن.','Account created. Check your approval status.');}else say('ایمیل تأیید ارسال شد. پس از تأیید ایمیل، وضعیت حساب در انتظار بررسی مدیر خواهد بود.','Confirmation email sent. Your account will await administrator approval.');setBusy(false);};
+ const signOut=async()=>{await supabase?.auth.signOut();};
+ const createRoom=async e=>{e.preventDefault();if(!roomName.trim()||!profile)return;setBusy(true);const {data,error}=await supabase.from('rooms').insert({name:roomName.trim(),created_by:profile.id}).select().single();if(error)setNotice(error.message);else{setRoomName('');setRooms(v=>[data,...v]);say('اتاق ساخته شد.','Room created.');}setBusy(false);};
+ const joinRoom=async room=>{
+  setBusy(true);setNotice('');
+  try{
+   const {data:{session:s}}=await supabase.auth.getSession();
+   const res=await fetch('/api/livekit-token',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+s.access_token},body:JSON.stringify({roomId:room.id})});
+   const payload=await res.json();
+   if(!res.ok)throw new Error(payload.error||'Unable to join room');
+   setMeeting({room,serverUrl:payload.serverUrl,token:payload.token});
+  }catch(e){setNotice(e.message);}finally{setBusy(false);}
+ };
+ const leaveMeeting=async()=>{setMeeting(null);if(activeRoom){await supabase.rpc('release_room_seat',{p_room:activeRoom.id});setActiveRoom(null);}};
+ const openAdmin=async()=>{const {data,error}=await supabase.from('profiles').select('id,display_name,role,approval_status,created_at').order('created_at',{ascending:false});if(error)setNotice(error.message);else setAdminUsers(data||[]);};
+ const updateMember=async(id,patch)=>{const {error}=await supabase.from('profiles').update(patch).eq('id',id);if(error)setNotice(error.message);else openAdmin();};
+ if(meeting)return <div className="meetingShell"><header className="meetingHead"><b>SPACE ROOM · {meeting.room.name}</b><button className="danger" onClick={leaveMeeting}>{t('خروج از جلسه','Leave meeting')}</button></header><LiveKitRoom serverUrl={meeting.serverUrl} token={meeting.token} connect={true} video audio onDisconnected={leaveMeeting}><VideoConference /></LiveKitRoom></div>;
  return <main className="shell">
-  <header><a className="brand" href="#"><span className="planet">✦</span><span>SPACE <b>ROOM</b><small>{fa?'فضایی برای ارتباط':'A space to connect'}</small></span></a><div className="tools"><button className="ghost" onClick={()=>setLang(fa?'en':'fa')}>{fa?'EN':'فا'}</button><button className="ghost" onClick={()=>document.body.classList.toggle('light')}>◐</button></div></header>
-  <section className="hero"><div className="eyebrow">{fa?'اتاق ملاقات آنلاین شما':'YOUR PRIVATE MEETING SPACE'}</div><h1>{fa?'ارتباطی فراتر از فاصله‌ها':'Meet beyond the distance.'}</h1><p>{fa?'جلسه‌های تصویری، گفتگو و همکاری در فضایی امن و ساده.':'Video meetings, conversation and collaboration in one calm, secure space.'}</p>
-  {!session?<div className="auth card"><h2>{fa?'ورود به فضای خودت':'Welcome back'}</h2><form onSubmit={signIn}><label>{fa?'ایمیل':'Email'}<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label><label>{fa?'گذرواژه':'Password'}<input type="password" required minLength="6" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••"/></label><button className="primary" disabled={busy}>{busy?(fa?'لطفاً صبر کنید…':'Please wait…'):(fa?'ورود':'Sign in')}</button></form><button className="textbtn" onClick={signUp}>{fa?'حساب کاربری ندارید؟ ثبت‌نام کنید':'New here? Create an account'}</button>{notice&&<p className="notice">{notice}</p>}</div>:<div className="card dashboard"><h2>{fa?'خوش آمدی':'You are signed in'}</h2><p>{session.user.email}</p><div className="actions"><button className="primary" onClick={createRoom}>{fa?'ساخت اتاق جدید':'Create a room'}</button><button className="ghost" onClick={signOut}>{fa?'خروج':'Sign out'}</button></div>{notice&&<p className="notice">{notice}</p>}</div>}
-  </section><footer><span>© SPACE ROOM</span><span>{fa?'ساخته‌شده برای ارتباط بهتر':'Made for better connection'}</span></footer>
+  <header><a className="brand" href="#"><span className="planet">✦</span><span>SPACE <b>ROOM</b><small>{t('فضایی برای ارتباط','A space to connect')}</small></span></a><div className="tools"><button className="ghost" onClick={()=>setLang(fa?'en':'fa')}>{fa?'EN':'فا'}</button><button className="ghost" onClick={()=>document.body.classList.toggle('light')}>◐</button></div></header>
+  <section className="hero"><div className="eyebrow">{t('اتاق ملاقات آنلاین شما','YOUR PRIVATE MEETING SPACE')}</div><h1>{t('ارتباطی فراتر از فاصله‌ها','Meet beyond the distance.')}</h1><p>{t('جلسه‌های تصویری، گفتگو و همکاری در فضایی امن و ساده.','Video meetings, conversation and collaboration in one calm, secure space.')}</p>
+  {!session?<div className="auth card"><h2>{t('ورود به فضای خودت','Welcome to SPACE ROOM')}</h2><form onSubmit={signIn}><label>{t('ایمیل','Email')}<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="name@example.com"/></label><label>{t('گذرواژه','Password')}<input type="password" required minLength="6" value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••"/></label><button className="primary" disabled={busy}>{busy?t('لطفاً صبر کنید…','Please wait…'):t('ورود','Sign in')}</button></form><details className="signup"><summary>{t('ساخت حساب کاربری جدید','Create a new account')}</summary><form onSubmit={signUp}><label>{t('نام نمایشی','Display name')}<input required value={displayName} onChange={e=>setDisplayName(e.target.value)}/></label><label>{t('ایمیل','Email')}<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>{t('گذرواژه','Password')}<input type="password" required minLength="6" value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="primary" disabled={busy}>{t('ثبت‌نام','Sign up')}</button></form></details>{notice&&<p className="notice">{notice}</p>}</div>:
+  <div className="workspace">
+   <div className="welcome card"><div><h2>{t('خوش آمدی','Welcome')}{profile?.display_name?'، '+profile.display_name:''}</h2><p>{session.user.email}</p></div><button className="ghost" onClick={signOut}>{t('خروج','Sign out')}</button></div>
+   {profile?.approval_status!=='approved'?<div className="card pending"><h2>{t('حساب در انتظار تأیید','Account awaiting approval')}</h2><p>{t('درخواست عضویت ثبت شده است. پس از تأیید مدیر امکان ورود به اتاق‌ها فعال می‌شود.','Your membership request is registered. Room access will be enabled after administrator approval.')}</p><small>{t('وضعیت: ','Status: ')}{profile?.approval_status||'pending'}</small></div>:
+   <><div className="card roomCreate"><h2>{t('اتاق‌های گفتگو','Meeting rooms')}</h2><form onSubmit={createRoom} className="createForm"><input value={roomName} onChange={e=>setRoomName(e.target.value)} placeholder={t('نام اتاق جدید','New room name')} required/><button className="primary" disabled={busy}>{t('ساخت اتاق','Create room')}</button></form><div className="roomList">{rooms.map(room=><div className="roomRow" key={room.id}><div><b>{room.name}</b><small>{t('اتاق گفتگو','Meeting room')}</small></div><button className="primary join" disabled={busy} onClick={()=>joinRoom(room)}>{t('ورود به جلسه','Join')}</button></div>)}{!rooms.length&&<p className="muted">{t('هنوز اتاقی ساخته نشده است.','No rooms yet. Create the first one.')}</p>}</div></div>
+   {profile?.role==='admin'&&<div className="card admin"><div className="adminTitle"><h2>{t('مدیریت کاربران','User administration')}</h2><button className="ghost" onClick={openAdmin}>{t('بارگذاری کاربران','Load users')}</button></div>{adminUsers.map(u=><div className="memberRow" key={u.id}><span>{u.display_name||u.id.slice(0,8)}<small>{u.approval_status} · {u.role}</small></span><span className="memberActions"><button onClick={()=>updateMember(u.id,{approval_status:'approved'})}>✓</button><button onClick={()=>updateMember(u.id,{approval_status:'rejected'})}>×</button><button onClick={()=>updateMember(u.id,{approval_status:'suspended'})}>!</button></span></div>)}</div>}</>}
+  </div>}
+  {notice&&session&&<p className="notice">{notice}</p>}</section><footer><span>© SPACE ROOM</span><span>{t('ساخته‌شده برای ارتباط بهتر','Made for better connection')}</span></footer>
  </main>
 }
 createRoot(document.getElementById('root')).render(<App/>);
