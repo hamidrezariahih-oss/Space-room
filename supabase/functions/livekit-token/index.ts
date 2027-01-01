@@ -40,7 +40,7 @@ Deno.serve(async (req: Request) => {
     const token = new AccessToken(livekitKey, livekitSecret, {
       identity: user.id,
       name: profile.display_name || user.email || "Member",
-      ttl: "10m",
+      ttl: "4h",
     });
     token.addGrant({ roomJoin: true, room: roomId, canPublish: true, canSubscribe: true, canPublishData: true });
     return json(200, { serverUrl: livekitUrl, token: await token.toJwt() });
