@@ -53,7 +53,13 @@ function App(){
   try{
    const {data,error}=await supabase.auth.signInWithPassword({email,password});
    if(error)throw error;
-   if(data.user)await loadProfile(data.user);
+   if(data.user){
+    await loadProfile(data.user);
+    const {data:profileData,error:profileError}=await supabase.from('profiles').select('*').eq('id',data.user.id).maybeSingle();
+    if(profileError)throw new Error('خطا در دریافت پروفایل پس از ورود: '+profileError.message);
+    if(!profileData)throw new Error('ورود موفق بود، اما پروفایل این حساب در جدول profiles پیدا نشد.');
+    setProfile(profileData);
+   }
   }catch(error){setProfile(null);setNotice(error.message||'خطا در ورود به حساب.');}
   finally{setBusy(false);}
  };
