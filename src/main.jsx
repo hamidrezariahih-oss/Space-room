@@ -17,10 +17,12 @@ function App(){
  const fa=lang==='fa',t=(faText,enText)=>fa?faText:enText;
  const say=(faText,enText)=>setNotice(t(faText,enText));
  const loadProfile=React.useCallback(async(user)=>{
-  if(!supabase||!user)return;
-  const {data,error}=await supabase.from('profiles').select('*').eq('id',user.id).single();
-  if(error){setProfile(null);setNotice(error.message);return;}
+  if(!supabase||!user){setProfile(null);return false;}
+  const {data,error}=await supabase.from('profiles').select('*').eq('id',user.id).maybeSingle();
+  if(error){setProfile(null);setNotice('خطا در دریافت اطلاعات حساب: '+error.message);return false;}
+  if(!data){setProfile(null);setNotice('حساب وارد شده اما پروفایل آن در پایگاه داده پیدا نشد.');return false;}
   setProfile(data);
+  return true;
  },[]);
  const loadRooms=React.useCallback(async()=>{
   if(!supabase)return;
@@ -29,12 +31,32 @@ function App(){
  },[]);
  React.useEffect(()=>{
   if(!supabase)return;
-  supabase.auth.getSession().then(async({data})=>{setSession(data.session);if(data.session){await loadProfile(data.session.user);}});
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s){setTimeout(()=>loadProfile(s.user),0);}else{setProfile(null);setRooms([]);setActiveRoom(null);setMeeting(null);}});
+  let mounted=true;
+  supabase.auth.getSession().then(async({data,error})=>{
+   if(!mounted)return;
+   if(error){setNotice(error.message);return;}
+   setSession(data.session);
+   if(data.session)await loadProfile(data.session.user);
+  });
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>{
+   if(!mounted)return;
+   setSession(s);
+   if(!s){setProfile(null);setRooms([]);setActiveRoom(null);setMeeting(null);}
+  });
   return()=>subscription.unsubscribe();
  },[loadProfile]);
  React.useEffect(()=>{if(profile?.approval_status==='approved')loadRooms();},[profile,loadRooms]);
- const signIn=async e=>{e.preventDefault();if(!supabase){say('تنظیمات اتصال Supabase در Netlify تکمیل نشده است.','Supabase environment variables are not configured.');return;}setBusy(true);setNotice('');const {data,error}=await supabase.auth.signInWithPassword({email,password});if(error)setNotice(error.message);else if(data.user){await loadProfile(data.user);const {data:profileData,error:profileError}=await supabase.from('profiles').select('*').eq('id',data.user.id).maybeSingle();if(profileError)setNotice('خطا در خواندن پروفایل: '+profileError.message);else if(!profileData)setNotice('حساب وارد شده اما پروفایل آن در پایگاه داده پیدا نشد.');else setProfile(profileData);}setBusy(false);};
+ const signIn=async e=>{
+  e.preventDefault();
+  if(!supabase){say('تنظیمات اتصال Supabase در Netlify تکمیل نشده است.','Supabase environment variables are not configured.');return;}
+  setBusy(true);setNotice('');
+  try{
+   const {data,error}=await supabase.auth.signInWithPassword({email,password});
+   if(error)throw error;
+   if(data.user)await loadProfile(data.user);
+  }catch(error){setProfile(null);setNotice(error.message||'خطا در ورود به حساب.');}
+  finally{setBusy(false);}
+ };
  const signUp=async e=>{e.preventDefault();if(!supabase){say('اتصال Supabase تنظیم نشده است.','Supabase is not configured.');return;}setBusy(true);const {data,error}=await supabase.auth.signUp({email,password,options:{data:{display_name:displayName},emailRedirectTo:window.location.origin}});if(error)setNotice(error.message);else if(data.session){await loadProfile(data.user);say('حساب ساخته شد؛ وضعیت درخواست را بررسی کن.','Account created. Check your approval status.');}else say('ایمیل تأیید ارسال شد. پس از تأیید ایمیل، وضعیت حساب در انتظار بررسی مدیر خواهد بود.','Confirmation email sent. Your account will await administrator approval.');setBusy(false);};
  const signOut=async()=>{await supabase?.auth.signOut();};
  const createRoom=async e=>{e.preventDefault();if(!roomName.trim()||!profile)return;setBusy(true);const {data,error}=await supabase.from('rooms').insert({name:roomName.trim(),created_by:profile.id}).select().single();if(error)setNotice(error.message);else{setRoomName('');setRooms(v=>[data,...v]);say('اتاق ساخته شد.','Room created.');}setBusy(false);};
