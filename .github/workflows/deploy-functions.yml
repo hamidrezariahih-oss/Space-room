@@ -9,6 +9,8 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      SUPABASE_YES: "true"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,5 +30,5 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
-          supabase functions deploy livekit-token --project-ref ugndhwyemtxoynddwftl
+          supabase functions deploy livekit-token --project-ref ugndhwyemtxoynddwftl --use-api
           supabase functions deploy seat-heartbeat --project-ref ugndhwyemtxoynddwftl
